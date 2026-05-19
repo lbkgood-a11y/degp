@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Name)",
+      "WebSearch",
+      "WebFetch(domain:www.npmjs.com)",
+      "Bash(curl -s \"https://registry.npmjs.org/-/v1/search?text=openspec&size=5\")",
+      "Bash(npm list *)",
+      "Bash(openspec --version)",
+      "Bash(openspec --help)",
+      "Bash(openspec list *)",
+      "Bash(openspec status *)",
+      "Bash(openspec init *)",
+      "PowerShell($env:Path = \"C:\\\\Users\\\\lbkgo\\\\AppData\\\\Roaming\\\\npm;$env:Path\"; openspec init --tools claude . 2>&1)",
+      "WebFetch(domain:weavemeta.feishu.cn)",
+      "PowerShell(python --version 2>&1)",
+      "Bash(pdftotext \"d:/workspace/degp/pgf/DEGP 数字化效能治理中台.pdf\" -)",
+      "Bash(pdftotext \"d:/workspace/degp/pgf/智能需求工程 \\(AI-Pre-Eval\\) 落地方案.pdf\" -)",
+      "Bash(pdftotext \"d:/workspace/degp/pgf/过程治理引擎 \\(AI-In-Dev\\) 可落地方案.pdf\" -)",
+      "Bash(pdftotext \"d:/workspace/degp/pgf/自动化审计中枢 \\(AI-Post-Audit\\) 落地方案.pdf\" -)",
+      "Bash(python -c ' *)",
+      "Bash(pdftotext -layout \"d:/workspace/degp/pgf/DEGP 数字化效能治理中台.pdf\" -)",
+      "Bash(pip install *)",
+      "Bash(git init *)",
+      "Bash(git add *)"
+    ],
+    "additionalDirectories": [
+      "d:\\workspace\\degp\\docs"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# PDF sources (raw docs)
+pgf/
+
+# Node
+node_modules/
+
+# Java
+target/
+*.class
+*.jar
+
+# Environment
+.env
+.env.local
