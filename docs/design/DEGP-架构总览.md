@@ -450,10 +450,10 @@ IDE Prompt ──▶ In-Dev ──▶ Redis (缓存) ──▶ LLM
             Kafka (埋点)      PostgreSQL (审计日志)
                   │                    │
                   ▼                    ▼
-            Flink 聚合 ──▶ Dashboard 查询API
+          Dashboard 聚合服务 ──▶ VictoriaMetrics (时序指标)
                   │
                   ▼
-            VictoriaMetrics (时序指标)
+           Dashboard 查询API
 ```
 
 ---
@@ -605,3 +605,12 @@ IDE Prompt ──▶ In-Dev ──▶ Redis (缓存) ──▶ LLM
 | ADR-008 | 三层缓存策略：Caffeine L1 + Redis L2 ×3 | [架构细节-服务通信与数据流](架构细节-服务通信与数据流.md) |
 | ADR-009 | Post-Audit Kafka事件驱动 + 状态机 | [架构细节-PostAudit事件驱动](架构细节-PostAudit事件驱动.md) |
 | ADR-010 | Asset Service独立部署，业务逻辑各服务自行实现 | [架构细节-服务通信与数据流](架构细节-服务通信与数据流.md) |
+| ADR-011 | 四端认证：IDE(设备码+OAuth)、Web(SSO+本地)、大屏(长Token)、CI(API Key) | [架构细节-认证鉴权链路](架构细节-认证鉴权链路.md) |
+| ADR-012 | LLM统一抽象：场景路由 + 私有/云端双Provider + 自动降级 | [架构细节-LLM接入层](架构细节-LLM接入层.md) |
+| ADR-013 | 规则DSL三层语法：RDL定义 + CEL约束 + 模式匹配 | [架构细节-规则引擎DSL语法](架构细节-规则引擎DSL语法.md) |
+| ADR-014 | IDE五层感知：项目→文件→引用→语义→意图，LSP/PSI复用 | [架构细节-IDE插件项目感知](架构细节-IDE插件项目感知.md) |
+| ADR-015 | 知识入库异步流水线：解析→分块→向量化→索引 + 语义分块 | [架构细节-知识文档入库流程](架构细节-知识文档入库流程.md) |
+| ADR-016 | 共享表+project_id+RLS：低成本多团队隔离 + 资源配额独立 | [架构细节-多团队多项目隔离](架构细节-多团队多项目隔离.md) |
+| ADR-017 | 灾备策略：PG PITR + ES快照 + MinIO镜像 + 季度恢复演练 + 异地灾备 | [架构细节-灾难恢复与备份策略](架构细节-灾难恢复与备份策略.md) |
+| ADR-018 | 密钥管理：HashiCorp Vault + 自动轮换 + CI Key双因子检测 | [架构细节-密钥管理与安全策略](架构细节-密钥管理与安全策略.md) |
+| ADR-019 | 部署策略：蓝绿(冷路径) + 金丝雀(热路径) + Expand-Contract迁移 | [架构细节-部署发布与回滚策略](架构细节-部署发布与回滚策略.md) |

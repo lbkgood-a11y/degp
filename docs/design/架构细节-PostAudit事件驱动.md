@@ -431,3 +431,171 @@ public class MrCallbackHandler {
 | `audit_failure_rate` | 审计失败率 | > 5% |
 | `dead_letter_queue_size` | 死信队列大小 | > 10 |
 | `worker_idle_ratio` | Worker 空闲率 | < 20% |
+
+---
+
+## 大仓库降级策略
+
+### 问题
+
+单体仓库（5000+ 文件）或 MR 涉及大量文件（500+ changed files）时，全量 AST 解析和 LLM 审计可能超时或 OOM。
+
+### 分级处理策略
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                    仓库规模分级                                     │
+├──────────────────┬──────────────┬─────────────────────────────────┤
+│  规模            │  条件         │  审计策略                         │
+├──────────────────┼──────────────┼─────────────────────────────────┤
+│  小型            │  changed ≤ 50 │  全量审计                         │
+│                  │  总文件 ≤ 500 │  · 全量 AST 解析                  │
+│                  │              │  · 所有文件参与 LLM 审计            │
+├──────────────────┼──────────────┼─────────────────────────────────┤
+│  中型 (标准)      │  changed ≤ 200│  标准审计                         │
+│                  │  总文件 ≤ 2000│  · 全量 AST 解析                  │
+│                  │              │  · changed 文件 + 关联文件 LLM 审计 │
+├──────────────────┼──────────────┼─────────────────────────────────┤
+│  大型            │  changed ≤ 500│  智能降级                         │
+│                  │  总文件 ≤ 5000│  · 仅解析 changed 文件 AST         │
+│                  │              │  · 仅审计 HIGH 优先级规则           │
+│                  │              │  · LLM 审计仅覆盖核心变更文件       │
+├──────────────────┼──────────────┼─────────────────────────────────┤
+│  超大型           │  changed > 500│  采样审计                         │
+│                  │  总文件 > 5000│  · 按文件类型分层采样              │
+│                  │              │  · 仅 CRITICAL 规则               │
+│                  │              │  · 跳过 AST 全量解析               │
+│                  │              │  · 仅 regex 模式 + 依赖检查        │
+└──────────────────┴──────────────┴─────────────────────────────────┘
+```
+
+### 超时与部分结果
+
+```java
+/**
+ * 审计执行器：支持超时后返回部分结果。
+ */
+@Component
+public class AuditExecutor {
+
+    private static final Duration MAX_AUDIT_DURATION = Duration.ofMinutes(20);
+    private static final Duration PER_FILE_TIMEOUT = Duration.ofSeconds(30);
+
+    public AuditResult execute(AuditJob job) {
+        List<AuditPhase> phases = resolvePhases(job);  // 根据仓库规模确定执行阶段
+        AuditResultBuilder result = AuditResultBuilder.create(job);
+
+        for (AuditPhase phase : phases) {
+            try {
+                CompletableFuture<PhaseResult> future = CompletableFuture
+                    .supplyAsync(() -> executePhase(phase, job))
+                    .orTimeout(MAX_AUDIT_DURATION.toMillis(), TimeUnit.MILLISECONDS);
+
+                PhaseResult pr = future.get();
+                result.addPhaseResult(pr);
+
+            } catch (TimeoutException e) {
+                // 超时不代表全失败——返回已完成的部分结果
+                log.warn("审计超时: project={}, phase={}, duration={}",
+                    job.getProjectId(), phase.name(), MAX_AUDIT_DURATION);
+
+                result.markTimeout();
+                result.addPhaseResult(PhaseResult.partial(
+                    phase, "超时未完成，已返回部分结果"
+                ));
+                break;  // 超时后跳过剩余阶段
+            }
+        }
+
+        AuditResult finalResult = result.build();
+        if (finalResult.isTimeout()) {
+            finalResult.setRecommendation(
+                "本次审计因仓库规模较大超时。建议缩小 MR 范围，或联系管理员调整审计策略。"
+            );
+        }
+        return finalResult;
+    }
+
+    /**
+     * 单文件审计超时保护。
+     * 某个文件卡住不影响整体进度。
+     */
+    private FileAuditResult auditFileWithTimeout(String filePath, AuditContext ctx) {
+        try {
+            return CompletableFuture
+                .supplyAsync(() -> auditSingleFile(filePath, ctx))
+                .orTimeout(PER_FILE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                .get();
+        } catch (TimeoutException e) {
+            return FileAuditResult.skipped(filePath, "单文件审计超时");
+        }
+    }
+}
+```
+
+### OOM 防护
+
+```java
+/**
+ * AST 解析器内存保护。
+ */
+public class SafeAstParser {
+
+    // 单文件最大行数限制
+    private static final int MAX_FILE_LINES = 10_000;
+    // AST 解析堆内存上限 (估算)
+    private static final long MAX_PARSE_MEMORY_BYTES = 256 * 1024 * 1024; // 256MB
+
+    public AstNode parse(String filePath, String content) {
+        // 超大文件跳过 AST，仅用 regex 模式匹配
+        if (content.lines().count() > MAX_FILE_LINES) {
+            log.info("文件过大，跳过 AST 解析: {}, lines={}", filePath, content.lines().count());
+            return AstNode.surfaceOnly(filePath); // 仅表层信息
+        }
+
+        // AST 解析使用独立的线程，便于监控内存
+        try {
+            return CompletableFuture
+                .supplyAsync(() -> doParse(filePath, content))
+                .get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.warn("AST 解析失败: {}, reason={}", filePath, e.getMessage());
+            return AstNode.surfaceOnly(filePath);
+        }
+    }
+
+    /**
+     * Worker 每隔 100 个文件检查堆内存使用率。
+     * > 85% 时主动触发 GC + 降级（剩余文件仅 regex）。
+     */
+    private void checkMemoryPressure(int processedFiles) {
+        if (processedFiles % 100 == 0) {
+            long usedMemory = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
+            long maxMemory = Runtime.getRuntime().maxMemory();
+            double usageRatio = (double) usedMemory / maxMemory;
+
+            if (usageRatio > 0.85) {
+                log.warn("堆内存使用率 {}%，触发降级", String.format("%.1f", usageRatio * 100));
+                System.gc(); // 建议 GC
+                throw new MemoryPressureException("内存不足，切换至降级模式");
+            }
+        }
+    }
+}
+```
+
+### 大仓重试策略
+
+```
+大仓库审计失败重试 (与标准重试不同的策略):
+  1. 首次失败（超时/OOM） → 自动降级到下一规模级别重试
+     例: 大型 → 降级为超大型策略
+  2. 降级仍失败 → 进入死信，标记原因: "LARGE_REPO_TIMEOUT"
+  3. 死信中的大仓 MR → 管理台提示管理员:
+     "该仓库 (5000+ 文件) 超过平台审计能力。建议:
+      a. 拆分仓库
+      b. 缩小 MR 范围
+      c. 手动审计 + 上传结果"
+  4. 不再自动重试 (避免浪费 LLM Token)
+```
+
